@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { dropImplausible } from '../src/collect.js';
+import { dropImplausible, fixVatLabels } from '../src/collect.js';
 import {
   DEALERS,
   fetchDealer,
@@ -385,5 +385,30 @@ describe('오래된 시세 걸러내기', () => {
   it('주말·연휴 정도(며칠 전)는 그대로 둡니다', () => {
     const r = dropImplausible({ shops: [shop('a', '2026-10-16')], offers: [] }, spot, { now });
     assert.equal(r.shops.length, 1);
+  });
+});
+
+describe('"VAT별도" 표기 바로잡기', () => {
+  const shop = (id, buy, vatIncluded) => ({ id, name: id, source: id, buyVatIncluded: vatIncluded, notes: [], prices: { gold24k: { buy, sell: 590_000 } } });
+  const peers = ['a', 'b', 'c', 'd', 'e'].map((id, i) => shop(id, 688_000 + i * 1000, true));
+
+  it('표기 값이 다른 곳의 부가세 포함 가격과 같으면 포함으로 봅니다 (부산 678,000원)', () => {
+    const busan = shop('kgs-busan', 678_000, false);
+    const offers = [{ channelId: 'kgs-busan', sizeG: 3.75, vatIncluded: false, notes: [] }];
+    assert.deepEqual(fixVatLabels({ shops: [...peers, busan], offers }), ['kgs-busan']);
+    assert.equal(busan.buyVatIncluded, true);
+    assert.equal(offers[0].vatIncluded, true);
+    assert.match(busan.notes.at(-1), /VAT별도.*포함 가격으로/);
+  });
+
+  it('정말 부가세 별도인 곳(표기 값이 확실히 낮음)은 그대로 둡니다', () => {
+    const kggold = shop('kggold', 625_000, false); // 625,000 + 10% = 687,500
+    assert.deepEqual(fixVatLabels({ shops: [...peers, kggold], offers: [] }), []);
+    assert.equal(kggold.buyVatIncluded, false);
+  });
+
+  it('비교할 매장이 적으면 아무것도 바꾸지 않습니다', () => {
+    const busan = shop('kgs-busan', 678_000, false);
+    assert.deepEqual(fixVatLabels({ shops: [peers[0], busan], offers: [] }), []);
   });
 });

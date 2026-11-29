@@ -85,13 +85,13 @@ export function carryOver(current, previous, { now = Date.now(), maxAgeMs = 48 *
 }
 
 /** 직전에 배포한 data/prices.json을 받아 옵니다. 없거나 실패하면 null (첫 배포 등). */
-export async function fetchPrevious(url, { timeoutMs = 15000 } = {}) {
+export async function fetchPrevious(url, { timeoutMs = 15000, accept = (j) => j && Array.isArray(j.sources) } = {}) {
   if (!url) return null;
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), headers: { 'cache-control': 'no-cache' } });
     if (!res.ok) return null;
     const json = await res.json();
-    return json && Array.isArray(json.sources) ? json : null;
+    return accept(json) ? json : null;
   } catch {
     return null;
   }

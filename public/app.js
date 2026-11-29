@@ -6,7 +6,9 @@ import {
   GRAMS_PER_DON,
   rankByPerGram,
   rankOffers,
+  spotKrwPerGram,
 } from './shared/compare.js';
+import { historySeries, kstDay, pickMaxSell, pickMinBuy, pickShop, shopChange } from './shared/history.js';
 import { districtsOf, nearbyBest, nearestDistrict, rankNearby, REGIONS } from './shared/location.js';
 import { renderLineChart } from './chart.js';
 
@@ -59,7 +61,19 @@ const AREAS = {
 
 /** 저장된 위치 설정을 읽습니다. 예전 "지역" 필터 값도 이어받습니다. */
 function loadLocation() {
-  const saved = store.get('location', {}) ?? {};
+  const saved = { ...(store.get('location', {}) ?? {}) };
+  // 공유 링크(?region=부산&district=해운대구)로 들어오면 그 위치를 씁니다
+  try {
+    const q = new URLSearchParams(window.location.search);
+    if (REGIONS.includes(q.get('region'))) {
+      saved.region = q.get('region');
+      saved.district = q.get('district') ?? '';
+      if (saved.district && ['region', 'all'].includes(saved.area)) saved.area = 'km20';
+      store.set('location', saved);
+    }
+  } catch {
+    /* 주소를 못 읽어도 저장된 위치 사용 */
+  }
   const old = store.get('branchFilter', {}) ?? {};
   const region = REGIONS.includes(saved.region) ? saved.region : REGIONS.includes(old.region) ? old.region : '';
   const district = region && districtsOf(region).includes(saved.district) ? saved.district : '';
@@ -77,6 +91,9 @@ const state = {
   branchFilter: { chain: '', q: '', ...store.get('branchFilter', {}) },
   nearbyLimit: NEARBY_PAGE,
   nearbyOnly: store.get('nearbyOnly', false) === true,
+  history: null,
+  histPick: store.get('histPick', 'min'),
+  sell: { key: 'gold24k', weight: '', unit: 'g', nearby: true, limit: 8, ...store.get('sellCalc', {}) },
   loading: false,
   metal: store.get('metal', 'gold') === 'silver' ? 'silver' : 'gold',
   size: { gold: 100, silver: 1000, ...store.get('size', {}) },
@@ -182,6 +199,7 @@ async function load(force = false) {
     if (!res.ok) throw new Error(`서버 오류 (${res.status})`);
     state.data = await res.json();
     render();
+    loadHistory();
   } catch (err) {
     $('#updated').textContent = state.data ? `갱신 실패 · ${when(state.data.generatedAt)} 기준` : '불러오기 실패';
     if (!state.data) $('#explain').textContent = `시세를 불러오지 못했습니다: ${err.message}. 잠시 후 새로고침해 주세요.`;
@@ -189,6 +207,20 @@ async function load(force = false) {
     state.loading = false;
     $('#main').classList.remove('is-loading');
     $('#refresh').disabled = false;
+  }
+}
+
+/** 매장 시세 기록 (어제 대비·추이). 없거나 실패해도 나머지 화면은 그대로 */
+async function loadHistory() {
+  try {
+    const res = await fetch(IS_STATIC ? 'data/history.json' : 'api/history', { cache: 'no-store' });
+    if (res.ok) state.history = await res.json();
+  } catch {
+    /* 기록이 없어도 동작 */
+  }
+  if (state.data) {
+    renderShops();
+    renderHistory();
   }
 }
 
@@ -204,6 +236,8 @@ function render() {
   renderLocationControls();
   renderNearby();
   renderShops();
+  renderHistory();
+  renderSell();
   renderFinder();
   renderPerGram();
   renderManualList();
@@ -248,6 +282,7 @@ function renderTiles() {
   if (metal === 'gold') {
     const krx = m.krxGold;
     const status = krx?.marketStatus === 'OPEN' ? '장중' : '장 마감';
+    const prem = domesticPremium();
     tiles.push(
       tile(
         'KRX 금시장 (1g)',
@@ -255,6 +290,7 @@ function renderTiles() {
         '원',
         delta(krx?.changePct),
         krx ? ` · 1돈 ${won(krx.value * GRAMS_PER_DON)} · ${status}` : '',
+        prem != null ? h('div', { class: Math.abs(prem) >= 0.02 ? 'prem warn' : 'prem' }, `국제가 대비 ${signedPct(prem)} (국내 프리미엄)`) : null,
       ),
     );
   } else {
@@ -292,15 +328,30 @@ function renderTiles() {
       metal === 'silver'
         ? ' 은은 금보다 판매 마진과 유통 비용 비중이 커서 국제 시세와의 차이가 큽니다.'
         : ' 이 중 10%는 실물을 살 때 피할 수 없는 부가세입니다.';
+    const prem = metal === 'gold' ? domesticPremium() : null;
     notice.replaceChildren(
       'g당 가장 싸게 사는 방법(',
       h('strong', null, what),
       `)도 국제 시세보다 ${signedPct(best.premiumPct)} 비쌉니다.${extra}`,
+      prem != null && prem >= 0.02
+        ? ` 지금은 국내 금값(KRX) 자체가 국제 시세보다 ${signedPct(prem)} 비싸서 평소보다 불리합니다. 급하지 않다면 이 차이가 줄어든 뒤에 사는 것도 방법이에요.`
+        : '',
     );
     notice.hidden = false;
   } else {
     notice.hidden = true;
   }
+}
+
+/**
+ * 국내 프리미엄: KRX 금 1g 가격이 국제 시세(달러 시세 × 환율)보다 얼마나 비싼지.
+ * 수입 금은 부가세가 따로 붙으므로 부가세 없이 비교합니다. 두 시세의 시각이 조금 달라 대략값입니다.
+ */
+function domesticPremium() {
+  const m = state.data?.market ?? {};
+  const krx = m.krxGold?.value;
+  const intl = spotKrwPerGram(m.intlGold?.value, m.usdKrw?.value ?? m.spot?.usdKrw);
+  return krx && intl ? krx / intl - 1 : null;
 }
 
 function renderChart() {
@@ -411,9 +462,10 @@ function renderShops() {
             s === cheapest ? h('span', { class: 'badge inline' }, '최저') : null,
             !s.buyVatIncluded ? h('div', { class: 'cell-note' }, `VAT별도 표기 · 포함 ${won(buyWithVat(s, p.buy))}`) : null,
             s.buyIsReference ? h('div', { class: 'cell-note' }, '참고용 (구매 순위 제외)') : null,
+            isGold ? changeNote(s.id, 'buy') : null,
           ]
         : '-';
-      const sellCell = p.sell ? [won(p.sell), s === bestSell ? h('span', { class: 'badge inline' }, '최고') : null] : '-';
+      const sellCell = p.sell ? [won(p.sell), s === bestSell ? h('span', { class: 'badge inline' }, '최고') : null, isGold ? changeNote(s.id, 'sell') : null] : '-';
       const k18 = s.prices.gold18k?.sell;
       const k14 = s.prices.gold14k?.sell;
       return h(
@@ -440,6 +492,163 @@ function renderShops() {
   $('#shops-foot').textContent = isGold
     ? '살 때는 부가세 포함 가격입니다. 18K·14K는 살 때 가격이 제품마다 달라 팔 때만 보여 줍니다. 실제 매입가는 순도 감정 후 정해지고, 골드바는 제작비가 붙을 수 있어요.'
     : '은은 3.75g 기준 고시가입니다. 실버바는 아래 "최저가 찾기"에서 무게별로 비교하세요.';
+}
+
+// ---------- 매장 시세 기록 ----------
+
+const today = () => kstDay(Date.parse(state.data?.generatedAt ?? '') || Date.now());
+
+/** "어제보다 ▲3,000" (기록이 있는 매장만). 살 때는 부가세 포함 기준 */
+function changeNote(shopId, which) {
+  const ch = shopChange(state.history, shopId, today());
+  const v = ch?.[which];
+  if (v == null) return null;
+  const yesterday = kstDay(Date.parse(`${today()}T12:00:00+09:00`) - 86400000);
+  const when = ch.since === yesterday ? '어제' : shortDate(ch.since);
+  if (v === 0) return h('div', { class: 'cell-note' }, `${when}와 같음`);
+  return h('div', { class: `cell-note ${v > 0 ? 'delta-up' : 'delta-down'}` }, `${when}보다 ${v > 0 ? '▲' : '▼'}${num(Math.abs(v))}`);
+}
+
+function renderHistory() {
+  const card = $('#hist-card');
+  const h0 = state.history;
+  const days = Object.keys(h0?.days ?? {});
+  card.hidden = !h0;
+  if (!h0) return;
+
+  const shopsById = new Map((state.data.shops ?? []).map((s) => [s.id, s]));
+  const seen = new Set(days.flatMap((d) => Object.keys(h0.days[d].shops ?? {})));
+  const options = [
+    ['min', '전국 최저 살 때 (부가세 포함)'],
+    ['max', '전국 최고 팔 때'],
+    ...[...seen]
+      .filter((id) => shopsById.has(id))
+      .map((id) => [`shop:${id}`, `${shopsById.get(id).name} 살 때`])
+      .sort((a, b) => a[1].localeCompare(b[1], 'ko')),
+  ];
+  fillSelect($('#hist-pick'), options, state.histPick);
+  const pick = $('#hist-pick').value;
+  const fn = pick === 'max' ? pickMaxSell : pick.startsWith('shop:') ? pickShop(pick.slice(5), 0) : pickMinBuy;
+  const points = historySeries(h0, fn);
+  const started = h0.startedAt ? shortDate(h0.startedAt, true) : '';
+  if (points.length < 2) {
+    $('#hist-sub').textContent = `${started}부터 매일 매장 시세를 기록하고 있어요. 이틀 이상 쌓이면 추이가 그려집니다.`;
+    $('#hist-chart').replaceChildren();
+    return;
+  }
+  const first = points[0].value;
+  const last = points.at(-1).value;
+  $('#hist-sub').textContent = `${shortDate(points[0].date)}~${shortDate(points.at(-1).date)} ${points.length}일 기록 · 처음보다 ${last >= first ? '▲' : '▼'}${num(Math.abs(last - first))}원 (${signedPct(last / first - 1)})`;
+  renderLineChart($('#hist-chart'), {
+    points,
+    label: options.find(([v]) => v === pick)?.[1] ?? '',
+    formatValue: (v) => `${num(v)}원`,
+    formatTick: (v) => num(v),
+    formatDate: shortDate,
+  });
+}
+
+// ---------- 내 금 팔면 얼마? ----------
+
+const SELL_LABEL = { gold24k: '순금', gold18k: '18K', gold14k: '14K', platinum: '백금', silver: '은' };
+
+function sellGrams() {
+  const w = Number(state.sell.weight);
+  if (!(w > 0)) return null;
+  return state.sell.unit === 'don' ? w * GRAMS_PER_DON : w;
+}
+
+/** 매장 시세마다 팔 때 받을 금액과 내 위치에서 가장 가까운 매장 */
+function sellRows() {
+  const { key } = state.sell;
+  const grams = sellGrams() ?? GRAMS_PER_DON; // 무게를 안 넣으면 1돈 기준
+  const loc = state.location;
+  const branches = state.data.branches ?? [];
+  const rows = [];
+  for (const s of state.data.shops ?? []) {
+    const per = s.prices?.[key]?.sell;
+    if (!(per > 0)) continue;
+    const mine = branches.filter((b) => b.quoteId === s.id);
+    let nearest = null;
+    let inArea = null;
+    if (loc.region && mine.length) {
+      nearest = rankNearby({ branches: mine, shops: [], user: loc, area: 'all', sort: 'distance' })[0] ?? null;
+      inArea = rankNearby({ branches: mine, shops: [], user: loc, ...areaQuery() }).length;
+    }
+    const byMail = /택배/.test(s.region ?? '');
+    rows.push({ shop: s, per, payout: Math.round((grams / GRAMS_PER_DON) * per), nearest, inArea, byMail, stores: mine.length });
+  }
+  const nearbyOnly = loc.region && state.sell.nearby;
+  return rows
+    .filter((r) => !nearbyOnly || r.byMail || r.inArea > 0)
+    .sort((a, b) => b.payout - a.payout || (a.nearest?.distanceKm ?? Infinity) - (b.nearest?.distanceKm ?? Infinity));
+}
+
+function renderSell() {
+  const form = $('#sell-form');
+  const st = state.sell;
+  if (form.key.value !== st.key) form.key.value = st.key;
+  if (document.activeElement !== form.weight && form.weight.value !== String(st.weight)) form.weight.value = st.weight;
+  form.unit.value = st.unit;
+  form.nearby.checked = st.nearby;
+  $('#sell-nearby-wrap').hidden = !state.location.region;
+
+  const rows = sellRows();
+  const grams = sellGrams();
+  const label = SELL_LABEL[st.key];
+  const what = grams ? `${label} ${num(grams, grams % 1 ? 2 : 0)}g${st.unit === 'don' ? ` (${num(Number(st.weight), 2)}돈)` : ''}` : `${label} 1돈(3.75g)`;
+  const summary = $('#sell-summary');
+  if (rows.length) {
+    const best = rows[0];
+    const worst = rows.at(-1);
+    summary.replaceChildren(
+      `${what}을(를) 팔면 `,
+      h('strong', null, `${best.shop.name} ${won(best.payout)}`),
+      rows.length > 1 && worst.payout < best.payout ? ` · 가장 낮은 곳보다 ${won(best.payout - worst.payout)} 더 받아요` : '',
+      grams ? '' : ' (무게를 넣으면 내 금 기준으로 계산합니다)',
+    );
+    summary.hidden = false;
+  } else {
+    summary.textContent = state.location.region && st.nearby ? `${scopeLabel()}에 ${label} 매입 시세를 공개한 매장이 없습니다. "내 주변 매장만"을 풀어 보세요.` : `${label} 매입 시세를 공개한 매장이 없습니다.`;
+    summary.hidden = false;
+  }
+
+  $('#sell-list').replaceChildren(
+    ...rows.slice(0, st.limit).map((r, i) =>
+      h(
+        'li',
+        { class: `card sell-item${i === 0 ? ' is-best' : ''}` },
+        h('span', { class: 'rank' }, String(i + 1)),
+        h(
+          'div',
+          { class: 'sell-name' },
+          h('strong', null, r.shop.name),
+          h(
+            'div',
+            { class: 'muted small' },
+            r.byMail
+              ? '택배 매입'
+              : r.nearest
+                ? `가장 가까운 매장 ${branchTitle(r.nearest.branch)}${distanceText(r.nearest) ? ` · ${distanceText(r.nearest)}` : ''}`
+                : r.stores
+                  ? `매장 ${r.stores}곳`
+                  : r.shop.region,
+          ),
+        ),
+        h(
+          'div',
+          { class: 'sell-price' },
+          h('strong', null, won(r.payout)),
+          h('div', { class: 'muted small' }, `1돈 ${won(r.per)}`),
+          h('div', { class: 'muted small' }, shopWhen(r.shop)),
+        ),
+      ),
+    ),
+  );
+  const rest = rows.length - st.limit;
+  const more = $('#sell-more');
+  more.hidden = rest <= 0;
+  more.textContent = `나머지 ${rest}곳 더 보기`;
 }
 
 // ---------- 내 위치와 내 주변 매장 ----------
@@ -1019,6 +1228,48 @@ $('#nearby-only').addEventListener('change', (e) => {
   state.nearbyOnly = e.target.checked;
   store.set('nearbyOnly', state.nearbyOnly);
   renderFinder();
+});
+
+// 매장 시세 추이: 볼 값 고르기
+$('#hist-pick').addEventListener('change', (e) => {
+  state.histPick = e.target.value;
+  store.set('histPick', state.histPick);
+  renderHistory();
+});
+
+// 내 금 팔면 얼마?
+$('#sell-form').addEventListener('submit', (e) => e.preventDefault());
+$('#sell-form').addEventListener('input', () => {
+  const f = $('#sell-form');
+  state.sell = { ...state.sell, key: f.key.value, weight: f.weight.value, unit: f.unit.value, nearby: f.nearby.checked, limit: 8 };
+  const { limit, ...saved } = state.sell;
+  store.set('sellCalc', saved);
+  if (state.data) renderSell();
+});
+$('#sell-more').addEventListener('click', () => {
+  state.sell.limit = Infinity;
+  renderSell();
+});
+
+// 위치 공유 링크: ?region=부산&district=해운대구
+$('#loc-share').addEventListener('click', async () => {
+  const status = $('#loc-status');
+  const { region, district } = state.location;
+  if (!region) {
+    status.textContent = '먼저 시·도를 골라 주세요.';
+    return;
+  }
+  const url = new URL(window.location.href);
+  url.search = '';
+  url.hash = 'nearby-title';
+  url.searchParams.set('region', region);
+  if (district) url.searchParams.set('district', district);
+  try {
+    await navigator.clipboard.writeText(url.href);
+    status.textContent = `링크를 복사했어요. 받는 사람에게 ${locationLabel()} 근처 매장이 바로 보입니다.`;
+  } catch {
+    status.textContent = `이 링크를 복사해 보내세요: ${url.href}`;
+  }
 });
 
 // 현재 위치: 좌표는 가장 가까운 시·군·구를 고르는 데만 쓰고 저장하거나 보내지 않습니다
