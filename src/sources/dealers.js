@@ -688,14 +688,6 @@ export const DEALERS = [
     stores: [{ name: '종로 본점', address: '서울 종로구 돈화문로6나길 45 보석백화점 5층 502호', phone: '02-765-9909' }],
   },
   {
-    id: 'anseong',
-    name: '안성금거래소 (한국금거래소 안성공도점)',
-    region: '경기 안성시 공도읍 · 031-647-8648',
-    url: 'https://anseonggold.co.kr/gold-price',
-    quote: 'table',
-    stores: [{ name: '안성금거래소 (안성공도점)', address: '경기 안성시 공도읍 진건중길 4', phone: '031-647-8648' }],
-  },
-  {
     id: 'jungang',
     name: '중앙금거래소',
     region: '서울 종로 · 전국 지점',

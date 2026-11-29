@@ -174,3 +174,19 @@ describe('매장 시세가 순위에 들어가는 방식', () => {
     );
   });
 });
+
+describe('압구정점 시세가 비어 있는 날', () => {
+  it('"0원"이면 이유를 알려 주고 매장 위치는 남깁니다', async () => {
+    const { fetchGoldmarket } = await import('../src/sources/goldmarket.js');
+    const real = globalThis.fetch;
+    globalThis.fetch = async () => new Response(text('goldmarket-home-zero.html'));
+    try {
+      const r = await fetchGoldmarket();
+      assert.equal(r.shops.length, 0);
+      assert.equal(r.branches[0].name, '압구정점');
+      assert.match(r.warnings[0], /0원으로 비어 있습니다 \(2026-11-05 기준\)/);
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+});
