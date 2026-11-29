@@ -210,13 +210,15 @@ export function nearestDistrict(lat, lng) {
  * @param {'district'|'km'|'region'|'all'} p.area  같은 시·군·구 / 반경 radiusKm 안 / 같은 시·도 / 전국
  * @param {number} p.radiusKm  area가 'km'일 때 반경
  * @param {'gold'|'silver'} p.metal
+ * @param {string|null} p.priceKey  품목 직접 지정 ('gold24k'|'gold18k'|'gold14k'|'platinum'|'silver')
  * @param {'price'|'sell'|'distance'} p.sort  살 때 싼 순 / 팔 때 비싼 순 / 가까운 순
  * @param {number} p.vatRate
  * @returns {Array<{branch, shop, distanceKm: number|null, buy: number|null, sell: number|null, sameDistrict: boolean}>}
  *   buy = 내가 살 때 (부가세 포함으로 맞춤), sell = 내가 팔 때
  */
-export function rankNearby({ branches = [], shops = [], user = {}, area = 'region', radiusKm = 20, metal = 'gold', sort = 'price', vatRate = 0.1 }) {
-  const keyName = metal === 'silver' ? 'silver' : 'gold24k';
+export function rankNearby({ branches = [], shops = [], user = {}, area = 'region', radiusKm = 20, metal = 'gold', priceKey = null, sort = 'price', vatRate = 0.1 }) {
+  // priceKey로 품목(gold18k·gold14k·platinum 등)을 직접 고를 수 있습니다. 없으면 금은 순금, 은은 은
+  const keyName = priceKey ?? (metal === 'silver' ? 'silver' : 'gold24k');
   const shopById = new Map(shops.map((s) => [s.id, s]));
   const home = user.region ? centerOf(user.region, user.district) : null;
   const precise = Boolean(home?.precise);

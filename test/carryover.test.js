@@ -84,6 +84,23 @@ describe('직전 배포 데이터 이어 쓰기', () => {
     assert.ok(!out.sources.find((s) => s.id === 'goodgold').warnings.some((w) => /지점 목록/.test(w)));
   });
 
+  it('"지점 목록: …" 경고(본점 주소만 남은 경우)에도 직전 지점 목록을 채웁니다', () => {
+    const prev = {
+      ...previous,
+      branches: [
+        { id: 'jongrogx-1', source: 'jongrogx-stores', chainName: '종로금거래소', name: '수원지사', address: null },
+        { id: 'jongrogx-2', source: 'jongrogx-stores', chainName: '종로금거래소', name: '종로 본점', address: '서울 종로구' },
+      ],
+      sources: [...previous.sources, { id: 'jongrogx-stores', ok: true, fetchedAt: hoursAgo(20), warnings: [] }],
+    };
+    const cur = current({
+      branches: [{ id: 'jongrogx-1', source: 'jongrogx-stores', chainName: '종로금거래소', name: '종로 본점', address: '서울 종로구' }],
+      sources: [{ id: 'jongrogx-stores', ok: true, stale: false, warnings: ['지점 목록: 연결 실패 (www.jongrogx.com)'], fetchedAt: new Date(NOW).toISOString() }],
+    });
+    const out = carryOver(cur, prev, { now: NOW });
+    assert.deepEqual(out.branches.map((b) => b.name).sort(), ['수원지사', '종로 본점']);
+  });
+
   it('48시간보다 오래된 값은 이어 쓰지 않습니다', () => {
     const old = {
       ...previous,

@@ -97,8 +97,11 @@ export async function fetchKomsco() {
   if (!offers.length) {
     // 상품은 있는데 가격이 모두 0원이면 판매 중지·품절 상태입니다
     const listed = (goldHtml.match(/class="item-title"/g) ?? []).length + (silverHtml.match(/class="item-title"/g) ?? []).length;
+    const blocked = /Web firewall|contrary to the Web firewall/i.test(goldHtml + silverHtml);
     throw new Error(
-      listed
+      blocked
+        ? '조폐공사 쇼핑몰 웹 방화벽이 해외 접속을 막아 가져오지 못했습니다 (국내에서 실행하면 받아올 수 있음)'
+        : listed
         ? `조폐공사 쇼핑몰에 상품 ${listed}개가 있지만 가격이 0원으로 표시되어 있어 비교에서 뺐습니다 (판매 중지·품절로 보임)`
         : '조폐공사 쇼핑몰에서 판매 중인 골드바·실버바를 찾지 못했습니다',
     );

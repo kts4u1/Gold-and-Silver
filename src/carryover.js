@@ -53,7 +53,8 @@ export function carryOver(current, previous, { now = Date.now(), maxAgeMs = 48 *
 
     // 2) 시세는 받았지만 지점 목록만 실패: 지점 목록은 잘 바뀌지 않아 더 오래(기본 14일) 이어 씀
     const current = out.branches.filter((b) => b.source === st.id);
-    const branchFailed = st.warnings.some((w) => /^지점:/.test(w));
+    // "지점: …" 또는 "지점 목록: …" 경고 = 지점 목록 페이지를 못 받음 (본점 주소만 남은 경우 포함)
+    const branchFailed = st.warnings.some((w) => /^지점( 목록)?:/.test(w));
     if (!current.length || branchFailed) {
       const at = prev.branchesAt ?? prev.fetchedAt;
       const ids = new Set(out.branches.map((b) => b.id));
@@ -84,13 +85,13 @@ export function carryOver(current, previous, { now = Date.now(), maxAgeMs = 48 *
 }
 
 /** 직전에 배포한 data/prices.json을 받아 옵니다. 없거나 실패하면 null (첫 배포 등). */
-export async function fetchPrevious(url, { timeoutMs = 15000 } = {}) {
+export async function fetchPrevious(url, { timeoutMs = 15000, accept = (j) => j && Array.isArray(j.sources) } = {}) {
   if (!url) return null;
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), headers: { 'cache-control': 'no-cache' } });
     if (!res.ok) return null;
     const json = await res.json();
-    return json && Array.isArray(json.sources) ? json : null;
+    return accept(json) ? json : null;
   } catch {
     return null;
   }

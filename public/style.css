@@ -807,7 +807,7 @@ footer p {
 }
 .loc-row {
   display: grid;
-  grid-template-columns: 1fr 1fr auto;
+  grid-template-columns: 1fr 1fr auto auto;
   gap: 12px;
   align-items: end;
 }
@@ -970,5 +970,127 @@ footer p {
   }
   .offer-reach {
     margin-left: 0;
+  }
+}
+
+/* 국내 프리미엄 (오늘의 시세 KRX 칸) */
+.prem {
+  margin-top: 4px;
+  font-size: 0.78rem;
+  color: var(--text-2);
+}
+.prem.warn {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+/* 매장 시세 추이 */
+#hist-card {
+  margin-top: 12px;
+}
+.hist-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hist-head select {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 10px;
+  padding: 6px 10px;
+  min-height: 36px;
+  max-width: 100%;
+  font-size: 0.9rem;
+}
+
+/* 내 금 팔면 얼마? */
+.sell-controls {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr auto;
+  gap: 12px;
+  align-items: end;
+}
+.sell-controls label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.8rem;
+  color: var(--text-2);
+}
+.sell-controls select,
+.sell-controls input[type='number'] {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 10px;
+  padding: 8px 10px;
+  min-height: 40px;
+  width: 100%;
+  font-size: 0.95rem;
+}
+.sell-controls label.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  color: var(--text);
+  font-size: 0.9rem;
+}
+.sell-controls label.check[hidden] {
+  display: none;
+}
+.sell-list {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0 0;
+  display: grid;
+  gap: 8px;
+}
+.sell-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+}
+.sell-item.is-best {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.sell-name {
+  flex: 1;
+  min-width: 0;
+}
+.sell-price {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.sell-price strong {
+  font-size: 1.1rem;
+}
+@media (max-width: 640px) {
+  .sell-controls {
+    grid-template-columns: 1fr 1fr;
+  }
+  .sell-controls label:first-child,
+  .sell-controls label.check {
+    grid-column: 1 / -1;
+  }
+  #loc-share {
+    grid-column: 1 / -1;
+  }
+}
+.sell-price {
+  flex: none;
+  max-width: 45%;
+}
+.sell-price .small {
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .sell-name {
+    min-width: 40%;
+  }
+  .sell-price .small {
+    font-size: 0.72rem;
   }
 }

@@ -188,6 +188,7 @@ export function createCollector(sources = SOURCES, now = () => Date.now(), { pre
     });
 
     market.spot = computeSpot(market);
+    fixVatLabels({ shops, offers });
     const clean = dropImplausible({ shops, offers }, market.spot, { now: now() });
     for (const d of clean.dropped) {
       const st = statuses.find((x) => x.id === d.source);
@@ -217,6 +218,37 @@ export function seedFromPrevious(src, previous, nowMs) {
   const data = { market: {}, shops: mine(previous.shops), offers: mine(previous.offers), branches: mine(previous.branches), warnings: st.warnings ?? [] };
   if (!data.shops.length && !data.offers.length && !data.branches.length) return null;
   return { data, fetchedAt: at, error: st.stale ? st.error : null };
+}
+
+/**
+ * "VAT별도"로 적힌 살 때 가격이 실제로는 부가세 포함으로 보이는 경우를 바로잡습니다.
+ * 표기 값이 다른 매장들의 부가세 포함 가격(중간값)과 2% 안으로 같고, 10%를 더하면 6% 넘게 비싸지면
+ * 표기가 잘못된 것으로 보고 포함 가격으로 비교합니다 (예: 한국표준금거래소 부산).
+ * 정말 부가세 별도인 곳은 표기 값이 다른 곳보다 확실히 낮아서 바뀌지 않습니다.
+ * shops·offers를 그 자리에서 고치고, 바꾼 매장 id 목록을 돌려줍니다.
+ */
+export function fixVatLabels({ shops, offers }, { vatRate = 0.1 } = {}) {
+  const incl = shops
+    .filter((s) => s.buyVatIncluded && !s.buyIsReference && s.prices?.gold24k?.buy)
+    .map((s) => s.prices.gold24k.buy)
+    .sort((a, b) => a - b);
+  if (incl.length < 5) return [];
+  const median = incl[Math.floor(incl.length / 2)];
+  const fixed = [];
+  for (const s of shops) {
+    const buy = s.prices?.gold24k?.buy;
+    if (s.buyVatIncluded || s.buyIsReference || !buy) continue;
+    if (Math.abs(buy / median - 1) <= 0.02 && (buy * (1 + vatRate)) / median - 1 >= 0.06) {
+      s.buyVatIncluded = true;
+      s.notes = [
+        ...(s.notes ?? []).filter((n) => !/VAT별도|부가세 10%를 더해/.test(n)),
+        `홈페이지에는 살 때 가격이 "VAT별도"로 적혀 있지만 값이 다른 매장들의 부가세 포함 가격(약 ${median.toLocaleString('ko-KR')}원)과 같아 포함 가격으로 보고 비교합니다. 매장에 확인하세요`,
+      ];
+      for (const o of offers) if (o.channelId === s.id && o.sizeG === 3.75) Object.assign(o, { vatIncluded: true, notes: [...(o.notes ?? []).filter((n) => !/VAT별도|부가세 10%를 더해/.test(n)), s.notes.at(-1)] });
+      fixed.push(s.id);
+    }
+  }
+  return fixed;
 }
 
 /**

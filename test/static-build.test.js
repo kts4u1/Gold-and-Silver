@@ -48,6 +48,7 @@ describe('정적 사이트 만들기', () => {
       offers: 2,
       shops: 1,
       branches: 0,
+      historyDays: 0,
       sources: [
         { id: 'x', ok: true, stale: false },
         { id: 'y', ok: false, stale: false },
@@ -56,7 +57,9 @@ describe('정적 사이트 만들기', () => {
 
     const data = JSON.parse(await fs.readFile(path.join(outDir, 'data/prices.json'), 'utf8'));
     assert.equal(data.generatedAt, sample.generatedAt);
-    for (const f of ['index.html', 'app.js', 'chart.js', 'style.css', 'manifest.webmanifest', 'icon.svg', 'shared/compare.js', 'shared/location.js', 'shared/districts.js', '.nojekyll']) {
+    const history = JSON.parse(await fs.readFile(path.join(outDir, 'data/history.json'), 'utf8'));
+    assert.equal(history.version, 1);
+    for (const f of ['index.html', 'app.js', 'chart.js', 'style.css', 'manifest.webmanifest', 'icon.svg', 'shared/compare.js', 'shared/location.js', 'shared/districts.js', 'shared/history.js', '.nojekyll']) {
       await fs.access(path.join(outDir, f));
     }
   });

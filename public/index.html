@@ -54,6 +54,7 @@
               <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7Zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5Z"/></svg>
               현재 위치로 찾기
             </button>
+            <button id="loc-share" class="btn" type="button">이 위치 링크 복사</button>
           </div>
           <div class="loc-row">
             <label>범위 <select id="loc-area"></select></label>
@@ -84,6 +85,44 @@
           </table>
         </div>
         <p id="shops-foot" class="muted small"></p>
+        <div class="card chart-card" id="hist-card">
+          <div class="hist-head">
+            <h3>매장 시세 추이 <span class="muted small">(순금 1돈)</span></h3>
+            <select id="hist-pick" aria-label="추이를 볼 값"></select>
+          </div>
+          <div id="hist-sub" class="muted small"></div>
+          <div id="hist-chart" class="chart"></div>
+        </div>
+      </section>
+
+      <section id="sell-section" aria-labelledby="sell-title">
+        <h2 id="sell-title">내 금 팔면 얼마?</h2>
+        <p class="muted small">갖고 있는 금·은 제품의 종류와 무게를 넣으면, 매장들이 오늘 고시한 "팔 때" 가격으로 받을 수 있는 금액을 계산해 비싸게 사 주는 순서로 보여 줍니다.</p>
+        <form id="sell-form" class="card sell-controls">
+          <label>종류
+            <select name="key">
+              <option value="gold24k">순금 (24K · 골드바·돌반지)</option>
+              <option value="gold18k">18K</option>
+              <option value="gold14k">14K</option>
+              <option value="platinum">백금</option>
+              <option value="silver">은</option>
+            </select>
+          </label>
+          <label>무게
+            <input name="weight" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="예: 3.75" />
+          </label>
+          <label>단위
+            <select name="unit">
+              <option value="g">g</option>
+              <option value="don">돈 (3.75g)</option>
+            </select>
+          </label>
+          <label class="check" id="sell-nearby-wrap" hidden><input type="checkbox" name="nearby" /> 내 주변 매장만</label>
+        </form>
+        <p id="sell-summary" class="notice" hidden></p>
+        <ol id="sell-list" class="sell-list"></ol>
+        <button id="sell-more" class="btn more" type="button" hidden></button>
+        <p class="muted small">실제 매입가는 매장에서 순도와 무게를 감정한 뒤 정해집니다. 18K·14K 제품은 큐빅·땜처럼 금이 아닌 부분을 빼고 계산하고 매장마다 차감 기준이 달라, 받는 금액이 이보다 낮을 수 있어요. 개인이 금을 팔 때는 부가세를 내지 않습니다.</p>
       </section>
 
       <section aria-labelledby="finder-title">

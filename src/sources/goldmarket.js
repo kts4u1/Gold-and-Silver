@@ -29,7 +29,11 @@ export function parseGoldmarket(html) {
     .find('td h3')
     .toArray()
     .map((el) => toNumber($(el).text()));
-  if (!buy || !sell) throw new Error('압구정점 순금 시세를 읽지 못했습니다');
+  if (!buy || !sell) {
+    // 시세 칸이 "0원"이면 매장이 오늘 시세를 올리지 않은 것 (2026년 11월 5일부터 비어 있음)
+    const zero = row.find('td h3').toArray().some((el) => /^\s*0\s*원?\s*$/.test($(el).text()));
+    throw new Error(zero ? `압구정점 홈페이지 시세가 0원으로 비어 있습니다${date ? ` (${date} 기준)` : ''}` : '압구정점 순금 시세를 읽지 못했습니다');
+  }
 
   const shop = {
     id: 'goldmarket-apgujeong',
@@ -57,8 +61,31 @@ export function parseGoldmarket(html) {
   return { shop, products: cheapestBySize(products) };
 }
 
+export const GOLDMARKET_STORE = {
+  id: 'goldmarket-1',
+  chain: 'goldmarket',
+  chainName: '한국금시장거래소',
+  source: 'goldmarket',
+  quoteId: 'goldmarket-apgujeong',
+  url: URL,
+  name: '압구정점',
+  address: '서울 강남구 압구정로28길 14',
+  phone: '02-543-5551',
+  hours: null,
+  opening: false,
+  region: '서울',
+};
+
 export async function fetchGoldmarket() {
-  const { shop, products } = parseGoldmarket(await fetchText(URL));
+  const html = await fetchText(URL);
+  let parsed;
+  try {
+    parsed = parseGoldmarket(html);
+  } catch (err) {
+    // 시세를 못 읽어도 매장 위치는 남깁니다 (가격 미공개로 표시)
+    return { market: {}, shops: [], offers: [], branches: [GOLDMARKET_STORE], warnings: [err.message] };
+  }
+  const { shop, products } = parsed;
   const offers = [
     shopQuoteOffer(shop),
     ...productOffers(products, {
@@ -72,21 +99,5 @@ export async function fetchGoldmarket() {
       notes: ['서울 강남구 압구정로28길 14 매장 · 재고는 매장에 확인하세요'],
     }),
   ].filter(Boolean);
-  const branches = [
-    {
-      id: 'goldmarket-1',
-      chain: 'goldmarket',
-      chainName: '한국금시장거래소',
-      source: 'goldmarket',
-      quoteId: shop.id,
-      url: URL,
-      name: '압구정점',
-      address: '서울 강남구 압구정로28길 14',
-      phone: null,
-      hours: null,
-      opening: false,
-      region: '서울',
-    },
-  ];
-  return { market: {}, shops: [shop], offers, branches };
+  return { market: {}, shops: [shop], offers, branches: [GOLDMARKET_STORE] };
 }
