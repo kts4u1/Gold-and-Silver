@@ -109,14 +109,14 @@ export function availableSizes(offers, metal) {
 
 /**
  * 같은 금속·같은 중량 상품을 qty개 살 때 총비용이 싼 순서로 정렬합니다.
- * 결과의 첫 번째가 추천 구매처입니다.
+ * 결과의 첫 번째가 추천 구매처입니다. 가격이 멈춘 매장은 맨 뒤로 갑니다.
  */
 export function rankOffers(offers, { metal, sizeG, qty = 1, settings = {}, spotPerGram = null }) {
   const quotes = offers
     .filter((o) => o.metal === metal && sameSize(o.sizeG, sizeG))
     .map((o) => quoteOffer(o, { qty, settings, spotPerGram }))
     .filter((q) => Number.isFinite(q.total) && q.total > 0)
-    .sort((a, b) => a.total - b.total);
+    .sort((a, b) => frozenLast(a, b) || a.total - b.total);
 
   const best = quotes[0];
   for (const q of quotes) {
@@ -132,7 +132,12 @@ export function rankByPerGram(offers, { metal, settings = {}, spotPerGram = null
     .filter((o) => o.metal === metal)
     .map((o) => quoteOffer(o, { qty: 1, settings, spotPerGram }))
     .filter((q) => Number.isFinite(q.perGram) && q.perGram > 0)
-    .sort((a, b) => a.perGram - b.perGram);
+    .sort((a, b) => frozenLast(a, b) || a.perGram - b.perGram);
+}
+
+/** 며칠째 가격이 멈춘 매장(offer.frozen)은 싸 보여도 지금 가격이 아닐 수 있어 순위 뒤로 보냅니다 */
+function frozenLast(a, b) {
+  return (a.offer.frozen ? 1 : 0) - (b.offer.frozen ? 1 : 0);
 }
 
 /**

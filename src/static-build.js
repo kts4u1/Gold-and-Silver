@@ -2,7 +2,7 @@
 // 시세를 한 번 모아서 data/prices.json으로 저장하고, 화면 파일을 함께 복사합니다.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { updateHistory } from '../shared/history.js';
+import { markFrozen, updateHistory } from '../shared/history.js';
 import { carryOver } from './carryover.js';
 
 const STATIC_META = '<meta name="data-mode" content="static" />';
@@ -14,7 +14,9 @@ const STATIC_META = '<meta name="data-mode" content="static" />';
  * @returns {Promise<{ offers: number, shops: number, branches: number, sources: {id: string, ok: boolean, stale: boolean}[] }>}
  */
 export async function buildStatic({ rootDir, outDir, collect, previous = null, previousHistory = null, now = Date.now() }) {
-  const data = carryOver(await collect({ force: true }), previous, { now });
+  const collected = carryOver(await collect({ force: true }), previous, { now });
+  const history = updateHistory(previousHistory, collected, { now });
+  const data = markFrozen(collected, history); // 며칠째 가격이 멈춘 매장 표시
 
   // 비교할 가격이 하나도 없으면 빈 사이트로 덮어쓰지 않도록 실패 처리합니다
   if (!data.offers?.length) {
@@ -33,7 +35,6 @@ export async function buildStatic({ rootDir, outDir, collect, previous = null, p
   await fs.writeFile(indexPath, html.replace('<head>', `<head>\n    ${STATIC_META}`));
 
   await fs.writeFile(path.join(outDir, 'data', 'prices.json'), JSON.stringify(data));
-  const history = updateHistory(previousHistory, data, { now });
   await fs.writeFile(path.join(outDir, 'data', 'history.json'), JSON.stringify(history));
   await fs.writeFile(path.join(outDir, '.nojekyll'), ''); // GitHub Pages가 파일을 가공하지 않도록
 

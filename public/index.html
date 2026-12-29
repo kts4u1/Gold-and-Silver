@@ -32,6 +32,7 @@
     </header>
 
     <main id="main" class="wrap">
+      <p id="fresh-note" class="notice" hidden></p>
       <section aria-labelledby="market-title">
         <h2 id="market-title">오늘의 시세</h2>
         <div id="tiles" class="tiles"></div>
@@ -39,6 +40,7 @@
         <div class="card chart-card">
           <h3 id="chart-title">시세 추이</h3>
           <div id="chart-sub" class="muted small"></div>
+          <p id="chart-position" class="chart-position" hidden></p>
           <div id="chart" class="chart"></div>
         </div>
       </section>
@@ -92,6 +94,20 @@
           </div>
           <div id="hist-sub" class="muted small"></div>
           <div id="hist-chart" class="chart"></div>
+        </div>
+        <div class="card chart-card" id="steady-card" hidden>
+          <h3>꾸준히 유리한 매장 <span class="muted small">(순금 1돈 · 최근 30일)</span></h3>
+          <p class="muted small">하루 가격만 보면 우연히 싼 날일 수 있어요. 매일 기록한 가격을 그날의 전국 중간값과 비교해 평균을 냈습니다.</p>
+          <div class="steady">
+            <div>
+              <h4>살 때 싼 곳</h4>
+              <ol id="steady-buy"></ol>
+            </div>
+            <div>
+              <h4>팔 때 비싸게 사 주는 곳</h4>
+              <ol id="steady-sell"></ol>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -225,7 +241,7 @@
       <footer>
         <p>가격은 각 출처가 공개한 값을 자동으로 모아 계산한 참고용 정보입니다. 실제 구매 전에 판매처에서 최종 가격·재고·수수료를 꼭 확인하세요.</p>
         <p>투자 권유가 아니며, 이 정보로 인한 손익에 책임지지 않습니다.</p>
-        <p id="static-note" hidden>이 화면은 GitHub Actions가 약 15분마다 시세를 모아 저장한 사본입니다. 실시간 값과 몇 분 차이가 날 수 있어요.</p>
+        <p id="static-note" hidden>이 화면은 GitHub Actions가 모아 둔 시세입니다. 무료 예약 실행이라 간격이 일정하지 않아, 보통 몇 시간에 한 번 바뀝니다. 언제 모은 시세인지는 화면 위쪽에 적혀 있어요.</p>
       </footer>
     </main>
   </body>

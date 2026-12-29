@@ -1094,3 +1094,61 @@ footer p {
     font-size: 0.72rem;
   }
 }
+
+/* 자료 시각 · 가격 멈춤 · 최근 위치 · 꾸준히 유리한 매장 */
+#fresh-note {
+  margin: 12px 0 0;
+}
+.frozen {
+  color: var(--warn);
+  font-weight: 600;
+}
+.chart-position {
+  margin: 8px 0 0;
+  font-size: 0.9rem;
+}
+.steady {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 28px;
+}
+.steady h4 {
+  margin: 8px 0 4px;
+  font-size: 0.9rem;
+}
+.steady ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.steady li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--grid);
+  font-size: 0.9rem;
+}
+.steady li:last-child {
+  border-bottom: 0;
+}
+.steady-pct {
+  flex: none;
+  text-align: right;
+}
+@media (max-width: 640px) {
+  .steady {
+    grid-template-columns: 1fr;
+  }
+}
+.loc-chip {
+  flex: none;
+}
+.ago {
+  white-space: nowrap;
+}
+@media (max-width: 520px) {
+  .ago {
+    display: block;
+  }
+}

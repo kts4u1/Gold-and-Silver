@@ -74,7 +74,10 @@ export function parseKgsBusan(html) {
     prices[key] = { buy: buy ?? null, sell: sell ?? null };
   });
   if (!prices.gold24k?.sell && !prices.gold24k?.buy) throw new Error('부산 지점 오늘 시세가 아직 올라오지 않았습니다');
-  const vatExcluded = /VAT\s*별도/.test(buyHead);
+  // 머리글은 "VAT별도"지만, 2026년 10~12월 두 달 넘게 표기 값이 다른 매장들의 부가세 "포함" 가격과 거의 같았습니다
+  // (전국 중간값의 97~104%, 정말 별도인 매장들은 89~96%). 10%를 더하면 늘 전국에서 가장 비싼 곳이 되어 현실적이지
+  // 않으므로 표기 오류로 보고 포함 가격으로 씁니다. 비율로 자동 판정하면 경계가 붙어 있어 날마다 뒤집힙니다.
+  const labelledExcluded = /VAT\s*별도/.test(buyHead);
   return {
     id: 'kgs-busan',
     name: '한국표준금거래소 부산',
@@ -82,11 +85,11 @@ export function parseKgsBusan(html) {
     url: BUSAN_URL,
     source: 'kgs-busan',
     prices,
-    buyVatIncluded: !vatExcluded,
+    buyVatIncluded: true,
     at: null,
     date: parseKoreanDate(box.text()),
-    notes: vatExcluded
-      ? ['홈페이지에 살 때 가격이 "VAT별도"로 표기되어 있어 부가세 10%를 더해 비교합니다. 실제 포함 여부는 매장에 확인하세요']
+    notes: labelledExcluded
+      ? ['홈페이지에는 살 때 가격이 "VAT별도"로 적혀 있지만 값이 다른 매장들의 부가세 포함 가격과 거의 같아 포함 가격으로 보고 비교합니다. 사기 전에 매장에 꼭 확인하세요']
       : [],
   };
 }
