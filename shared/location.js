@@ -243,11 +243,13 @@ export function rankNearby({ branches = [], shops = [], user = {}, area = 'regio
 
   const byDist = (a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity);
   // 오픈 예정 매장은 오늘 살 수 없으니 가격이 있어도 맨 뒤로
-  const group = (r) => (r.branch.opening ? 3 : r.buy ? 0 : r.sell ? 1 : 2);
+  // 며칠째 가격이 멈춘 매장(shop.frozen)은 지금 가격이 아닐 수 있어 가격이 살아 있는 매장 뒤로
+  const group = (r) => (r.branch.opening ? 4 : r.shop?.frozen && (r.buy || r.sell) ? 2 : r.buy ? 0 : r.sell ? 1 : 3);
   rows.sort((a, b) => {
     if (sort === 'distance') return byDist(a, b) || group(a) - group(b) || (a.buy ?? 0) - (b.buy ?? 0);
     // 팔 때 비싼 순: 팔 때 가격 없는 곳은 뒤로
-    if (sort === 'sell') return (a.sell && !a.branch.opening ? 0 : 1) - (b.sell && !b.branch.opening ? 0 : 1) || (b.sell ?? 0) - (a.sell ?? 0) || byDist(a, b);
+    const live = (r) => (r.sell && !r.branch.opening ? (r.shop?.frozen ? 1 : 0) : 2);
+    if (sort === 'sell') return live(a) - live(b) || (b.sell ?? 0) - (a.sell ?? 0) || byDist(a, b);
     // 가격순: 살 때 가격 있는 곳 → 팔 때만 있는 곳 → 가격 미공개. 같은 값이면 가까운 곳 먼저
     return group(a) - group(b) || (a.buy ?? 0) - (b.buy ?? 0) || (b.sell ?? 0) - (a.sell ?? 0) || byDist(a, b);
   });
@@ -267,7 +269,7 @@ export function nearbyBest(rows) {
   let buy = null;
   let sell = null;
   for (const r of rows) {
-    if (r.branch.opening) continue; // 아직 문을 열지 않은 매장은 추천하지 않음
+    if (r.branch.opening || r.shop?.frozen) continue; // 아직 안 연 매장·가격이 멈춘 매장은 추천하지 않음
     if (r.buy && (!buy || r.buy < buy.buy || (r.buy === buy.buy && (r.distanceKm ?? Infinity) < (buy.distanceKm ?? Infinity)))) buy = r;
     if (r.sell && (!sell || r.sell > sell.sell)) sell = r;
   }

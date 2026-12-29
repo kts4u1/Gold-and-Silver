@@ -86,10 +86,11 @@ describe('한국표준금거래소', () => {
     assert.equal(shop.date, '2026-10-20');
   });
 
-  it('부산 지점: "VAT별도" 표기를 따라 비교할 때 부가세를 더합니다', () => {
+  it('부산 지점: "VAT별도" 표기는 잘못된 것으로 보고 포함 가격으로 비교하며, 그 사실을 알려 줍니다', () => {
     const shop = parseKgsBusan(text('kgs-busan-home.html'));
-    assert.equal(shop.buyVatIncluded, false);
-    assert.equal(quoteOffer(shopQuoteOffer(shop)).total, 851400); // 774,000 + 부가세 77,400
+    assert.equal(shop.buyVatIncluded, true);
+    assert.match(shop.notes[0], /VAT별도.*포함 가격으로 보고/);
+    assert.equal(quoteOffer(shopQuoteOffer(shop)).total, 774000);
   });
 
   it('부산 지점: 오늘 시세가 비어 있으면 예외를 던집니다', () => {
@@ -137,16 +138,23 @@ describe('삼성금거래소 공식몰', () => {
 });
 
 describe('금골디', () => {
-  it('페이지 데이터에서 1돈 시세를 읽고, 살 때 값은 참고용으로 둡니다', () => {
-    const shop = parseGoldie(text('goldie-home.html'));
-    assert.deepEqual(shop.prices.gold24k, { buy: 708803, sell: 667733 });
-    assert.equal(shop.prices.gold14k.sell, 380607);
+  it('시세 표의 1g 값을 1돈으로 바꾸고, 변동폭은 읽지 않고, 살 때 값은 참고용으로 둡니다', () => {
+    const shop = parseGoldie(text('goldie-price.html'));
+    assert.deepEqual(shop.prices.gold24k, { buy: 616654, sell: 607740 }); // 164,441 / 162,064원 × 3.75
+    assert.deepEqual(shop.prices.gold14k, { buy: null, sell: 346414 });
+    assert.equal(shop.prices.silver.sell, 6600);
     assert.equal(shop.buyIsReference, true);
     assert.equal(shopQuoteOffer(shop), null);
   });
 });
 
 describe('매장 시세가 순위에 들어가는 방식', () => {
+  it('며칠째 가격이 멈춘 매장은 싸 보여도 추천 1위가 되지 않습니다', () => {
+    const offer = (id, unitPrice, frozen) => ({ id, metal: 'gold', sizeG: 3.75, kind: 'fixed', unitPrice, vatIncluded: true, ...(frozen ? { frozen } : {}) });
+    const ranked = rankOffers([offer('멈춤', 670_000, { days: 11 }), offer('A', 681_000), offer('B', 676_000)], { metal: 'gold', sizeG: 3.75 });
+    assert.deepEqual(ranked.map((q) => q.offer.id), ['B', 'A', '멈춤']);
+  });
+
   it('3.75g 순위에서 매장 고시가와 은행 상품을 함께 비교합니다', () => {
     const kgx = shopQuoteOffer(parseKsgold(JSON.parse(text('ksgold-price.json'))));
     const bank = { id: 'b', channelName: '은행', metal: 'gold', sizeG: 3.75, kind: 'fixed', unitPrice: 706630, vatIncluded: false };

@@ -159,6 +159,21 @@ describe('내 주변 매장 가격순', () => {
     assert.equal(nearbyBest(rows).buy.branch.id, '해운대A');
   });
 
+  it('가격이 멈춘 매장은 싸거나 비싸게 사 줘도 뒤로 보내고 추천하지 않습니다', () => {
+    const list = [
+      { ...shops[0], frozen: { days: 11 }, prices: { gold24k: { buy: 700_000, sell: 700_000 } } },
+      shops[1],
+    ];
+    const near = [branches[0], branches[1]]; // 해운대A(멈춤), 수영B
+    for (const sort of ['price', 'sell']) {
+      const rows = rankNearby({ branches: near, shops: list, user: { region: '부산' }, area: 'region', sort });
+      assert.deepEqual(rows.map((r) => r.branch.id), ['수영B', '해운대A'], sort);
+      const best = nearbyBest(rows);
+      assert.equal(best.buy.branch.id, '수영B');
+      assert.equal(best.sell.branch.id, '수영B');
+    }
+  });
+
   it('은은 은 시세로 비교합니다', () => {
     const silverShops = [{ id: 'a', prices: { silver: { buy: 9_000, sell: 7_000 } }, buyVatIncluded: true }];
     const rows = rankNearby({ branches: [branches[0]], shops: silverShops, user: { region: '부산' }, area: 'region', metal: 'silver' });

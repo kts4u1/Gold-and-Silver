@@ -8,7 +8,7 @@ import {
   rankOffers,
   spotKrwPerGram,
 } from './shared/compare.js';
-import { historySeries, kstDay, pickMaxSell, pickMinBuy, pickShop, shopChange } from './shared/history.js';
+import { kstDay, nationwideSeries, pricePosition, shopChange, shopSeries, shopStats } from './shared/history.js';
 import { districtsOf, nearbyBest, nearestDistrict, rankNearby, REGIONS } from './shared/location.js';
 import { renderLineChart } from './chart.js';
 
@@ -221,13 +221,32 @@ async function loadHistory() {
   if (state.data) {
     renderShops();
     renderHistory();
+    renderSteady();
   }
+}
+
+const STALE_HOURS = 3;
+
+/** 언제 모은 시세인지: 위쪽에 "N시간 전"을 붙이고, 3시간이 넘으면 눈에 띄게 알립니다 */
+function renderFreshness() {
+  const at = state.data.generatedAt;
+  const min = Math.max(0, Math.round((Date.now() - Date.parse(at)) / 60000));
+  const ago = min < 1 ? '방금' : min < 60 ? `${min}분 전` : min < 48 * 60 ? `${Math.floor(min / 60)}시간 전` : `${Math.floor(min / 1440)}일 전`;
+  $('#updated').replaceChildren(`${when(at)} 기준 `, h('span', { class: 'ago' }, `(${ago})`));
+  const note = $('#fresh-note');
+  note.hidden = min < STALE_HOURS * 60;
+  note.replaceChildren(h('strong', null, `${ago}에 모은 시세예요.`), ' 그 사이 가격이 바뀌었을 수 있으니, 사거나 팔기 전에 매장에 전화로 확인하세요.');
+}
+
+/** 며칠째 가격이 멈춘 매장 안내 (없으면 null) */
+function frozenText(x) {
+  return x?.frozen ? `${x.frozen.days}일째 같은 가격 · 갱신이 멈춘 것 같아 추천에서 뺐어요` : null;
 }
 
 // ---------- 렌더링 ----------
 function render() {
   if (!state.data) return;
-  $('#updated').textContent = `${when(state.data.generatedAt)} 기준`;
+  renderFreshness();
   for (const btn of document.querySelectorAll('.metal-switch button')) {
     btn.setAttribute('aria-checked', String(btn.dataset.metal === state.metal));
   }
@@ -237,6 +256,7 @@ function render() {
   renderNearby();
   renderShops();
   renderHistory();
+  renderSteady();
   renderSell();
   renderFinder();
   renderPerGram();
@@ -270,7 +290,7 @@ function renderTiles() {
       usd ? `$${num(usd, 2)}` : '-',
       '/oz',
       delta(usdPct),
-      spot ? ` · ${won(spot.perGram)}/g 환산` : '',
+      spot ? `${delta(usdPct) ? ' · ' : ''}${won(spot.perGram)}/g 환산` : '',
     ),
   );
 
@@ -290,7 +310,7 @@ function renderTiles() {
         '원',
         delta(krx?.changePct),
         krx ? ` · 1돈 ${won(krx.value * GRAMS_PER_DON)} · ${status}` : '',
-        prem != null ? h('div', { class: Math.abs(prem) >= 0.02 ? 'prem warn' : 'prem' }, `국제가 대비 ${signedPct(prem)} (국내 프리미엄)`) : null,
+        prem != null ? h('div', { class: prem >= 0.02 && krx.marketStatus === 'OPEN' ? 'prem warn' : 'prem' }, `국제가 대비 ${signedPct(prem)} (국내 프리미엄${krx.marketStatus === 'OPEN' ? '' : ', 마감가라 대략값'})`) : null,
       ),
     );
   } else {
@@ -333,7 +353,7 @@ function renderTiles() {
       'g당 가장 싸게 사는 방법(',
       h('strong', null, what),
       `)도 국제 시세보다 ${signedPct(best.premiumPct)} 비쌉니다.${extra}`,
-      prem != null && prem >= 0.02
+      prem != null && prem >= 0.02 && m.krxGold?.marketStatus === 'OPEN'
         ? ` 지금은 국내 금값(KRX) 자체가 국제 시세보다 ${signedPct(prem)} 비싸서 평소보다 불리합니다. 급하지 않다면 이 차이가 줄어든 뒤에 사는 것도 방법이에요.`
         : '',
     );
@@ -363,6 +383,19 @@ function renderChart() {
   $('#chart-sub').textContent = isGold
     ? `1g당 원화 가격, 최근 ${points.length}거래일 종가`
     : `1온스당 달러 가격, 최근 ${points.length}거래일 종가 (국내 은 현물 시장은 없음)`;
+  const pos = pricePosition(points);
+  const posBox = $('#chart-position');
+  posBox.hidden = !pos;
+  if (pos) {
+    const fmt = (v) => (isGold ? `${num(v)}원` : `$${num(v, 2)}`);
+    const half = pos.rankFromLow <= pos.n / 2;
+    posBox.replaceChildren(
+      `지금은 최근 ${pos.n}거래일 중 `,
+      h('strong', null, half ? `${pos.rankFromLow}번째로 낮은 가격` : `${pos.n - pos.rankFromLow + 1}번째로 높은 가격`),
+      `이에요. 최고 ${fmt(pos.high.value)}(${shortDate(pos.high.date)})보다 ${signedPct(pos.fromHighPct)}, 최저 ${fmt(pos.low.value)}(${shortDate(pos.low.date)})보다 ${signedPct(pos.fromLowPct)}. `,
+      h('span', { class: 'muted' }, '앞으로 오를지 내릴지를 알려 주는 것은 아닙니다.'),
+    );
+  }
   renderLineChart($('#chart'), {
     points,
     label,
@@ -402,8 +435,10 @@ function renderShops() {
   const unit = isGold ? '순금 1돈' : '은 3.75g';
   const withPrice = shops.filter((s) => s.prices?.[key]?.buy || s.prices?.[key]?.sell);
   // 살 때 싼 순서 (참고값·살 때 없는 곳은 뒤로, 그 안에서는 팔 때 높은 순)
+  // 가격이 멈춘 매장은 지금 가격이 아닐 수 있어 맨 뒤로
   const sortKey = (s) => {
     const p = s.prices[key];
+    if (s.frozen) return [2, p.buy ? buyWithVat(s, p.buy) : 0];
     return p.buy && !s.buyIsReference ? [0, buyWithVat(s, p.buy)] : [1, -(p.sell ?? 0)];
   };
   const rows = [...withPrice].sort((a, b) => {
@@ -415,12 +450,12 @@ function renderShops() {
   $('#shops-sub').textContent = `금거래소·금은방 ${withPrice.length}곳이 매일 고시하는 ${unit} 가격입니다 (서울 종로·강남, 부산 등). 살 때 가격이 싼 순서로 보여 줍니다.`;
 
   // 살 때 최저(참고값 제외, 부가세 포함으로 맞춤) · 팔 때 최고
-  const buyable = rows.filter((s) => s.prices[key].buy && !s.buyIsReference);
+  const buyable = rows.filter((s) => s.prices[key].buy && !s.buyIsReference && !s.frozen);
   const cheapest = buyable.reduce(
     (a, s) => (!a || buyWithVat(s, s.prices[key].buy) < buyWithVat(a, a.prices[key].buy) ? s : a),
     null,
   );
-  const sellable = rows.filter((s) => s.prices[key].sell);
+  const sellable = rows.filter((s) => s.prices[key].sell && !s.frozen);
   const bestSell = sellable.reduce((a, s) => (!a || s.prices[key].sell > a.prices[key].sell ? s : a), null);
 
   const best = $('#shops-best');
@@ -462,10 +497,10 @@ function renderShops() {
             s === cheapest ? h('span', { class: 'badge inline' }, '최저') : null,
             !s.buyVatIncluded ? h('div', { class: 'cell-note' }, `VAT별도 표기 · 포함 ${won(buyWithVat(s, p.buy))}`) : null,
             s.buyIsReference ? h('div', { class: 'cell-note' }, '참고용 (구매 순위 제외)') : null,
-            isGold ? changeNote(s.id, 'buy') : null,
+            isGold ? changeNote(s, 'buy') : null,
           ]
         : '-';
-      const sellCell = p.sell ? [won(p.sell), s === bestSell ? h('span', { class: 'badge inline' }, '최고') : null, isGold ? changeNote(s.id, 'sell') : null] : '-';
+      const sellCell = p.sell ? [won(p.sell), s === bestSell ? h('span', { class: 'badge inline' }, '최고') : null, isGold ? changeNote(s, 'sell') : null] : '-';
       const k18 = s.prices.gold18k?.sell;
       const k14 = s.prices.gold14k?.sell;
       return h(
@@ -476,6 +511,7 @@ function renderShops() {
           null,
           link(s.url, s.name),
           h('div', { class: 'cell-note' }, s.region),
+          s.frozen ? h('div', { class: 'cell-note frozen' }, frozenText(s)) : null,
           nearNote(s),
           buybackNote(s),
         ),
@@ -498,14 +534,15 @@ function renderShops() {
 
 const today = () => kstDay(Date.parse(state.data?.generatedAt ?? '') || Date.now());
 
-/** "어제보다 ▲3,000" (기록이 있는 매장만). 살 때는 부가세 포함 기준 */
-function changeNote(shopId, which) {
-  const ch = shopChange(state.history, shopId, today());
+/** "어제보다 ▲3,000" (기록이 있는 매장만). 시세에 적힌 날짜를 그 전 기록과 비교합니다. 살 때는 부가세 포함 기준 */
+function changeNote(shop, which) {
+  const day = shop.date && shop.date < today() ? shop.date : today();
+  const ch = shopChange(state.history, shop.id, day);
   const v = ch?.[which];
   if (v == null) return null;
-  const yesterday = kstDay(Date.parse(`${today()}T12:00:00+09:00`) - 86400000);
-  const when = ch.since === yesterday ? '어제' : shortDate(ch.since);
-  if (v === 0) return h('div', { class: 'cell-note' }, `${when}와 같음`);
+  const dayBefore = kstDay(Date.parse(`${day}T12:00:00+09:00`) - 86400000);
+  const when = ch.since !== dayBefore ? shortDate(ch.since) : day === today() ? '어제' : '전날';
+  if (v === 0) return h('div', { class: 'cell-note' }, `${when}과 같음`.replace('어제과', '어제와'));
   return h('div', { class: `cell-note ${v > 0 ? 'delta-up' : 'delta-down'}` }, `${when}보다 ${v > 0 ? '▲' : '▼'}${num(Math.abs(v))}`);
 }
 
@@ -528,8 +565,7 @@ function renderHistory() {
   ];
   fillSelect($('#hist-pick'), options, state.histPick);
   const pick = $('#hist-pick').value;
-  const fn = pick === 'max' ? pickMaxSell : pick.startsWith('shop:') ? pickShop(pick.slice(5), 0) : pickMinBuy;
-  const points = historySeries(h0, fn);
+  const points = pick.startsWith('shop:') ? shopSeries(h0, pick.slice(5), 0) : nationwideSeries(h0, pick === 'max' ? 'maxSell' : 'minBuy');
   const started = h0.startedAt ? shortDate(h0.startedAt, true) : '';
   if (points.length < 2) {
     $('#hist-sub').textContent = `${started}부터 매일 매장 시세를 기록하고 있어요. 이틀 이상 쌓이면 추이가 그려집니다.`;
@@ -546,6 +582,32 @@ function renderHistory() {
     formatTick: (v) => num(v),
     formatDate: shortDate,
   });
+}
+
+/** 최근 30일 동안 그날 중간값보다 평균적으로 싸게 팔거나 비싸게 사 준 매장 */
+function renderSteady() {
+  const card = $('#steady-card');
+  const shops = new Map((state.data.shops ?? []).filter((s) => !s.frozen).map((s) => [s.id, s]));
+  const stats = state.history ? shopStats(state.history, { days: 30 }).filter((s) => shops.has(s.id)) : [];
+  const top = (key, dir) =>
+    stats
+      .filter((s) => s[key] != null && s[key] * dir > 0.001)
+      .sort((a, b) => (b[key] - a[key]) * dir)
+      .slice(0, 5);
+  const buy = top('buyPct', -1);
+  const sell = top('sellPct', 1);
+  card.hidden = !buy.length && !sell.length;
+  const item = (s, pct, days, word) => {
+    const shop = shops.get(s.id);
+    return h(
+      'li',
+      null,
+      h('div', null, link(shop.url, shop.name), nearNote(shop)),
+      h('div', { class: 'steady-pct' }, h('strong', null, `평균 ${(Math.abs(pct) * 100).toFixed(1)}% ${word}`), h('div', { class: 'muted small' }, `${days}일 기록`)),
+    );
+  };
+  $('#steady-buy').replaceChildren(...buy.map((s) => item(s, s.buyPct, s.buyDays, '쌈')));
+  $('#steady-sell').replaceChildren(...sell.map((s) => item(s, s.sellPct, s.sellDays, '더 줌')));
 }
 
 // ---------- 내 금 팔면 얼마? ----------
@@ -581,7 +643,7 @@ function sellRows() {
   const nearbyOnly = loc.region && state.sell.nearby;
   return rows
     .filter((r) => !nearbyOnly || r.byMail || r.inArea > 0)
-    .sort((a, b) => b.payout - a.payout || (a.nearest?.distanceKm ?? Infinity) - (b.nearest?.distanceKm ?? Infinity));
+    .sort((a, b) => (a.shop.frozen ? 1 : 0) - (b.shop.frozen ? 1 : 0) || b.payout - a.payout || (a.nearest?.distanceKm ?? Infinity) - (b.nearest?.distanceKm ?? Infinity));
 }
 
 function renderSell() {
@@ -600,7 +662,7 @@ function renderSell() {
   const summary = $('#sell-summary');
   if (rows.length) {
     const best = rows[0];
-    const worst = rows.at(-1);
+    const worst = rows.filter((r) => !r.shop.frozen).at(-1) ?? best;
     summary.replaceChildren(
       `${what}을(를) 팔면 `,
       h('strong', null, `${best.shop.name} ${won(best.payout)}`),
@@ -634,6 +696,7 @@ function renderSell() {
                   ? `매장 ${r.stores}곳`
                   : r.shop.region,
           ),
+          r.shop.frozen ? h('div', { class: 'cell-note frozen' }, frozenText(r.shop)) : null,
         ),
         h(
           'div',
@@ -744,7 +807,8 @@ function renderLocationControls() {
   fillSelect($('#branch-chain'), [['', '모든 업체'], ...chains.map(([id, name]) => [id, `${name} (${count((b) => b.chain === id)})`])], state.branchFilter.chain);
   if ($('#branch-q').value !== state.branchFilter.q) $('#branch-q').value = state.branchFilter.q;
 
-  $('#loc-chip').textContent = loc.region ? `내 위치: ${locationLabel()}` : '내 위치 설정';
+  $('#loc-chip').textContent = loc.region ? locationLabel() : '내 위치 설정';
+  $('#loc-chip').setAttribute('aria-label', loc.region ? `내 위치: ${locationLabel()} (바꾸기)` : '내 위치 설정');
 }
 
 /** 매장 이름 (업체 이름이 빠져 있으면 붙임) */
@@ -844,6 +908,7 @@ function nearbyCard(r, { cheapest, bestSell, chainSize }) {
         )
       : h('div', { class: 'branch-price muted' }, '오늘 가격 미공개 · 전화로 문의'),
     basis ? h('div', { class: 'branch-meta small' }, basis) : null,
+    priced && r.shop?.frozen ? h('div', { class: 'branch-meta small frozen' }, frozenText(r.shop)) : null,
     h(
       'div',
       { class: 'branch-meta' },
@@ -1006,6 +1071,7 @@ function offerCard(q, i) {
   if (isBest) badges.push(h('span', { class: 'badge' }, '추천'));
   if (o.source === 'manual') badges.push(h('span', { class: 'badge soft' }, '직접 입력'));
   if (status?.stale) badges.push(h('span', { class: 'badge soft' }, '지연된 가격'));
+  if (o.frozen) badges.push(h('span', { class: 'badge soft' }, '가격 멈춤'));
   const reach = reachInfo(o);
 
   const breakdown = h(
@@ -1044,9 +1110,10 @@ function offerCard(q, i) {
       'div',
       { class: 'offer-price' },
       h('span', { class: 'total' }, won(q.total)),
-      h('span', { class: 'diff' }, isBest ? '최저가' : `+${won(q.diffFromBest)} (${signedPct(q.diffFromBestPct)})`),
+      h('span', { class: 'diff' }, isBest ? '최저가' : `${q.diffFromBest < 0 ? '−' : '+'}${won(Math.abs(q.diffFromBest))} (${signedPct(q.diffFromBestPct)})`),
     ),
     h('div', { class: `offer-reach${reach.nearby ? '' : ' far'}` }, reach.label),
+    o.frozen ? h('div', { class: 'offer-meta frozen' }, frozenText(o)) : null,
     h(
       'div',
       { class: 'offer-meta' },
@@ -1092,7 +1159,7 @@ function renderPerGram() {
       h(
         'tr',
         { class: i === 0 ? 'is-best' : null },
-        h('td', null, q.offer.channelName),
+        h('td', null, q.offer.channelName, q.offer.frozen ? h('div', { class: 'cell-note frozen' }, '가격 멈춤') : null),
         h('td', null, formatWeight(q.offer.sizeG)),
         h('td', { class: 'num' }, won(q.total)),
         h('td', { class: 'num' }, won(q.perGram)),

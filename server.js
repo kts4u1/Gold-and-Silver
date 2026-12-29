@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { updateHistory } from './shared/history.js';
+import { markFrozen, updateHistory } from './shared/history.js';
 import { createCollector } from './src/collect.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -36,8 +36,8 @@ app.get('/api/prices', async (req, res) => {
   }
   try {
     const data = await collect({ force });
-    recordHistory(data);
-    res.set('cache-control', 'no-store').json(data);
+    await recordHistory(data);
+    res.set('cache-control', 'no-store').json(markFrozen(data, history));
   } catch (err) {
     res.status(500).json({ error: err?.message ?? String(err) });
   }
